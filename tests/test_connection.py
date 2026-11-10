@@ -72,6 +72,22 @@ class ConnectionTests(unittest.TestCase):
             self.assertTrue(monitor._authentication_lock.acquire(timeout=0.1))
             monitor._authentication_lock.release()
 
+    def test_closed_ssh_pipe_does_not_interrupt_session_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            monitor = SSHMonitor(Config(Path(directory), 'fixture'), MonitorState('fixture', 2), 'unused')
+            process = Mock()
+            process.poll.return_value = 0
+            process.stdout = io.StringIO('')
+            process.stdin.closed = False
+            process.stdin.close.side_effect = OSError(22, 'Invalid argument')
+            with patch('monitor.connection.subprocess.Popen', return_value=process), \
+                    patch('monitor.connection.write_probe_script'):
+                self.assertFalse(monitor._session())
+            self.assertIsNone(monitor._process)
+            process.wait.assert_called_once()
+            self.assertTrue(monitor._authentication_lock.acquire(timeout=0.1))
+            monitor._authentication_lock.release()
+
 
 if __name__ == '__main__':
     unittest.main()

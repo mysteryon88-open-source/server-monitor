@@ -8,7 +8,7 @@ For first-time setup, see the [quick start](../README.md#quick-start).
 - An existing OpenSSH connection. Settings normally live in `%USERPROFILE%\.ssh\config`. The application uses your `User`, keys, `Port`, `ProxyJump` and other applicable SSH options.
 - Remote Linux with `/proc` and standard `sh`, `awk`, `cat`, `df` and `uname` commands. The SSH account can be a regular user or `root`; collecting metrics requires no elevated privileges.
 
-The launcher uses an existing Python 3.11+ installation or the official embeddable Python 3.14.8 under `.runtime` next to the application. Python dependencies are all in the standard library; there are no `pip` or `npm` commands. The local runtime is prepared without an installer. Remote commands only read data, without installing packages, services or files.
+The launcher uses an installed stable Python meeting the security release floor: 3.11.18+, 3.12.16+, 3.13.18+, 3.14.10+ or 3.15.2+. Older versions, prereleases and unrecognized release branches fall back to the official embeddable Python 3.14.10 under `.runtime` next to the application. The launcher does not update system Python. Python dependencies are all in the standard library; there are no `pip` or `npm` commands. The local runtime is prepared without an installer. Remote commands only read data, without installing packages, services or files.
 
 `start.cmd` sets the PowerShell execution policy for its own process only. System settings and the persistent `PATH` are preserved. If a corporate policy blocks execution, contact your administrator or run `python server.py` with an approved Python installation.
 
@@ -108,7 +108,7 @@ On Linux/macOS with Python 3.11+, run `python3 server.py` from the project folde
 | `Permission denied`, or the dashboard waits for a connection | Check the console for a password or passphrase prompt. Verify the user, key and login through Windows OpenSSH. Keep `SSH_BATCH_MODE=false` for interactive login. |
 | Host key change warning | Verify the reason and correct fingerprint with the server owner. Keep SSH host key verification enabled. |
 | Port is occupied | Close the previous monitor or set, for example, `PORT=8766` in `.env` and restart. |
-| Python download failed | Check access to `https://www.python.org` and your proxy settings. Alternatively, install Python 3.11+ from the official website. For offline use, place the appropriate embeddable ZIP at the path shown in the error; the launcher verifies SHA-256. |
+| Python download failed | Check access to `https://www.python.org` and your proxy settings. Alternatively, install a current stable Python from the official website meeting the release floor above. For offline use, place the appropriate embeddable ZIP at the path shown in the error; the launcher verifies SHA-256. |
 | SHA-256 verification failed | The archive was not executed. Retry from a trusted network or use an official installed Python. |
 | Local Python cache is damaged | Close monitor windows and delete only the `.runtime\python-...` subfolder named in the error. The next launch rebuilds it from a verified archive. |
 | Folder access denied | Move the fully extracted application to a regular writable folder and launch again. |
@@ -126,7 +126,7 @@ Application errors are recorded in `logs/monitor.log`. SSH errors are in `logs/s
 
 ## Sources
 
-The local Python version and SHA-256 hashes were pinned to the [official Python 3.14.8 release](https://www.python.org/downloads/release/python-3148/) on October 7, 2026. See the [embeddable package documentation](https://docs.python.org/3/using/windows.html#the-embeddable-package) and [OpenSSH Client installation guide](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse).
+The local Python version and SHA-256 hashes were pinned to the [official Python 3.14.10 release](https://www.python.org/downloads/release/python-31410/) on November 6, 2026. See the [embeddable package documentation](https://docs.python.org/3/using/windows.html#the-embeddable-package) and [OpenSSH Client installation guide](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse).
 
 Traffic format and units: [official vnStat manual](https://humdi.net/vnstat/man/vnstat.html). Average process CPU and RSS: [procps ps manual](https://man7.org/linux/man-pages/man1/ps.1.html).
 

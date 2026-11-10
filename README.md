@@ -4,7 +4,7 @@ A local dashboard for CPU, RAM, swap, disks and processes across Linux servers.
 Also supports this computer, running WSL distributions and optional vnStat traffic.
 
 Runs on Windows 10/11 with Windows OpenSSH Client for remote servers. Uses Python
-3.11+; the launcher finds an existing installation or downloads a SHA-256-verified
+3.11+; the launcher finds an installation meeting its security release floor or downloads a SHA-256-verified
 local runtime. No Python packages or remote installations are needed.
 
 ## Quick start
@@ -27,7 +27,7 @@ local runtime. No Python packages or remote installations are needed.
    keys belong to OpenSSH, never to the application configuration.
 
 Open [127.0.0.1:8765](http://127.0.0.1:8765) if the browser does not open automatically.
-The first launch needs Internet access if Python is missing.
+The first launch needs Internet access if no Python meeting the security release floor is installed or cached.
 
 To stop, press **Ctrl+C** in the console. If CMD asks to terminate the batch job,
 enter **Y**. Closing the browser leaves monitoring running.

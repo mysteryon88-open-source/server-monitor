@@ -5,13 +5,13 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 # Published SHA-256 values, verified against the official release page.
-# https://www.python.org/downloads/release/python-3148/
-# Pinned on 2026-10-07. Update version AND every hash together.
-$script:PythonVersion = '3.14.8'
+# https://www.python.org/downloads/release/python-31410/
+# Pinned on 2026-11-06. Update version AND every hash together.
+$script:PythonVersion = '3.14.10'
 $script:PythonHashes = @{
-    'amd64' = 'a93abe456ab01bd96d7a085b3cdb6566b3063f4241360d114142fbdb07f0a310'
-    'win32' = 'ff153f0044abf190d6483c02d5ade7d9666d6220fc0e2828a5e90e99be047c4c'
-    'arm64' = '155be84ccb57c6331cf0e39001c78a1dfac3be62f403f3ff5f2e29b80dda7ebe'
+    'amd64' = '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
+    'win32' = '11a28e8c00a6d8f56b0a6164d52546133a9ed015a5b33e04536917e4fd6e306c'
+    'arm64' = 'bbe116bb1248820359cbf25127ac5c7794ea161869d83686cfbc9a45203ff836'
 }
 
 function Invoke-QuietProcess {
@@ -54,7 +54,11 @@ function Invoke-QuietProcess {
 
 function Test-Python {
     param([string] $Executable)
-    $probe = '-I -X utf8 -c "import sys; sys.exit(1) if sys.version_info < (3, 11) or sys.platform != ''win32'' else None; import http.server, ssl, ctypes, json, webbrowser; print(sys.executable)"'
+    # Security release floors: https://blog.python.org/2026/10/python-3152-31410-31318-31216-31118/
+    $probe = '-I -X utf8 -c "import sys; minimum = {(3,11):18,(3,12):16,(3,13):18,(3,14):10,(3,15):2}; ' +
+        'sys.exit(1) if sys.platform != ''win32'' or sys.version_info.releaselevel != ''final'' or ' +
+        'sys.version_info.micro < minimum.get(sys.version_info[:2], sys.maxsize) else None; ' +
+        'import http.server, ssl, ctypes, json, webbrowser; print(sys.executable)"'
     $result = Invoke-QuietProcess $Executable $probe
     if ($null -eq $result -or $result.ExitCode -ne 0) { return $null }
     $actual = $result.StdOut.Trim()
@@ -94,7 +98,7 @@ function Get-WindowsArchitecture {
         'AMD64' { return 'amd64' }
         'ARM64' { return 'arm64' }
         'X86' { return 'win32' }
-        default { throw 'Unsupported Windows architecture. Install Python 3.11+ from python.org.' }
+        default { throw 'Unsupported Windows architecture. Install a current stable Python from python.org.' }
     }
 }
 
@@ -103,6 +107,13 @@ function Get-CachedPython {
     $marker = Join-Path $Folder '.verified-sha256'
     if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return $null }
     if ([IO.File]::ReadAllText($marker).Trim() -cne $ExpectedHash) { return $null }
+    $pathFile = Join-Path $Folder 'python314._pth'
+    if (Test-Path -LiteralPath $pathFile -PathType Leaf) {
+        $paths = [IO.File]::ReadAllText($pathFile)
+        if ($paths.Replace("`r`n", "`n") -ceq "python314.zip`n.`n../..`n") {
+            [IO.File]::WriteAllText($pathFile, $paths.Replace('../..', '../../'), [Text.Encoding]::ASCII)
+        }
+    }
     return (Test-Python (Join-Path $Folder 'python.exe'))
 }
 
@@ -154,7 +165,7 @@ function Install-LocalPython {
             }
             catch {
                 throw ('Python download failed: ' + $_.Exception.Message +
-                    ' Check Internet/proxy access to https://www.python.org, or install Python 3.11+ manually. ' +
+                    ' Check Internet/proxy access to https://www.python.org, or install a current stable Python manually. ' +
                     'An offline ZIP can be placed at "' + $archive + '". It will be checked before use.')
             }
             finally {
@@ -175,10 +186,11 @@ function Install-LocalPython {
         [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
         # Both staging and final folders have the same depth below the app root.
         # Add the application directory without enabling site or pip.
-        $paths = @('python314.zip', '.', '../..', '') -join [Environment]::NewLine
+        # The trailing slash prevents Windows Python from dropping the final '..'.
+        $paths = @('python314.zip', '.', '../../', '') -join [Environment]::NewLine
         [IO.File]::WriteAllText((Join-Path $stage 'python314._pth'), $paths, [Text.Encoding]::ASCII)
         if (-not (Test-Python (Join-Path $stage 'python.exe'))) {
-            throw 'The downloaded Python could not start. Check Windows updates and antivirus messages, or install Python 3.11+ from python.org.'
+            throw 'The downloaded Python could not start. Check Windows updates and antivirus messages, or install a current stable Python from python.org.'
         }
         [IO.File]::WriteAllText((Join-Path $stage '.verified-sha256'), $expectedHash, [Text.Encoding]::ASCII)
         [IO.Directory]::Move($stage, $runtimeFolder)

@@ -304,7 +304,11 @@ class SSHMonitor:
                 process.stdout.close()
             if (process.stdin and not process.stdin.closed
                     and (writer is None or not writer.is_alive())):
-                process.stdin.close()
+                try:
+                    process.stdin.close()
+                except OSError:
+                    # Windows can reject flushing a pipe after SSH has exited.
+                    pass
             with self._process_lock:
                 if self._process is process:
                     self._process = None
