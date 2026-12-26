@@ -49,6 +49,27 @@ class StateTests(unittest.TestCase):
         self.assertLessEqual(len(samples), 1801)
         self.assertLessEqual(samples[-1]['ts'] - samples[0]['ts'], 3600000)
 
+    def test_expired_history_is_pruned_without_a_new_frame(self):
+        sample = self.sample()
+        self.state.record(sample)
+        self.now += 3600
+        self.assertEqual(self.state.snapshot()['history'], [sample])
+        self.now += 1
+        snapshot = self.state.snapshot()
+        self.assertEqual(snapshot['history'], [])
+        self.assertEqual(snapshot['latest'], sample)
+        self.assertEqual(snapshot['last_update'], sample['ts'])
+
+    def test_clock_rollback_cannot_hide_expired_points_behind_a_newer_one(self):
+        self.state.record(self.sample())
+        self.now -= 120
+        self.state.record(self.sample())
+        self.now += 3601
+        for minutes in (60, 15, 5):
+            with self.subTest(minutes=minutes):
+                history = self.state.snapshot(minutes)['history']
+                self.assertEqual([point['ts'] for point in history], [10000000] if minutes == 60 else [])
+
     def test_reconnect_starts_new_session_time(self):
         self.state.record(self.sample())
         initial = self.state.snapshot()['connected_since']

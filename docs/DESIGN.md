@@ -139,7 +139,16 @@ when `ru` is selected. Documentation and static HTML fallback text are English.
 
 `GET /api/snapshot?server=0` returns the selected cache plus `server_id`, `name`,
 `language`, `default_server` and the same lightweight `servers` list. Omitting
-`server` selects `"0"`; invalid/unknown/duplicate IDs are rejected. Example state:
+`server` selects `"0"`. Invalid, unknown or duplicate IDs are rejected.
+An optional `minutes` parameter accepts `5`, `15` or `60` (default). The snapshot
+includes history from the cutoff through the current sample. Shorter windows
+leave the hour-long cache intact. After a disconnect, expired history drops
+out while `latest` and `last_update` retain the most recent reading.
+The dashboard requests the selected window and fills in older history once
+on pause so a wider chart can still end at the frozen time. If that request
+is delayed, only points still retained by the server can be added.
+
+Example state
 
 ```json
 {

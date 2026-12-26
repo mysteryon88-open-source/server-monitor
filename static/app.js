@@ -114,6 +114,7 @@
   let reconnectBusy = false;
   let pollTimer = null;
   let activePoll = null;
+  let refreshPending = false;
   let activeController = null;
   let statusTimer = null;
   let disposed = false;
@@ -493,9 +494,10 @@
 
   function renderProcesses() {
     const processes = viewedSnapshot?.latest?.processes;
-    const rows = Array.isArray(processes) ? processes.filter(isObject).sort((a, b) =>
-      (isNumber(b[processSort]) ? b[processSort] : -1) - (isNumber(a[processSort]) ? a[processSort] : -1)
-      || (a.pid || 0) - (b.pid || 0)).slice(0, 5) : [];
+    const rows = Array.isArray(processes) ? processes
+      .filter(item => isObject(item) && isNumber(item[processSort]))
+      .sort((a, b) => b[processSort] - a[processSort] || (a.pid || 0) - (b.pid || 0))
+      .slice(0, 5) : [];
     $("process-cpu-heading").setAttribute("aria-sort", processSort === "cpu_percent" ? "descending" : "none");
     $("process-memory-heading").setAttribute("aria-sort", processSort === "memory_bytes" ? "descending" : "none");
     $("process-list").replaceChildren(...rows.map((process) => {
@@ -510,7 +512,7 @@
       return row;
     }));
     $("process-empty").hidden = rows.length > 0;
-    document.querySelector(".process-table").hidden = rows.length === 0;
+    document.querySelector(".process-table").hidden = !Array.isArray(processes) || !processes.length;
     setText("process-empty", t(!viewedSnapshot?.latest ? "waitingFirst" : Array.isArray(processes) ? "processesEmpty" : "processesUnavailable"));
   }
 
@@ -893,10 +895,14 @@
         renderStatus();
       }
       const id = selectedServer;
-      const raw = await requestJSON("/api/snapshot?server=" + encodeURIComponent(id), "GET", controller);
-      if (disposed || version !== selectionVersion || id !== selectedServer) return;
+      const frozen = paused && !viewedSnapshot.fullHistory ? viewedSnapshot : null;
+      const minutes = frozen ? 60 : windowMinutes;
+      const url = "/api/snapshot?server=" + encodeURIComponent(id) + "&minutes=" + minutes;
+      const raw = await requestJSON(url, "GET", controller);
+      if (disposed || refreshPending || version !== selectionVersion || id !== selectedServer) return;
       if (raw?.server_id !== id) throw new ApiError("invalidResponse");
       liveSnapshot = normalizeSnapshot(raw);
+      liveSnapshot.fullHistory = minutes === 60;
       if (Array.isArray(raw.servers)) {
         servers = normalizeServers(raw.servers);
         renderSidebar();
@@ -907,10 +913,16 @@
       if (!paused) {
         viewedSnapshot = liveSnapshot;
         renderData();
+      } else if (frozen && frozen === viewedSnapshot) {
+        // Backfill older points once without advancing the paused chart or its readings.
+        const first = frozen.history[0]?.ts ?? frozen.server_time;
+        const older = liveSnapshot.history.filter(sample => sample.ts < first);
+        viewedSnapshot = { ...frozen, history: older.concat(frozen.history), fullHistory: true };
+        renderData();
       }
       renderStatus();
     } catch (error) {
-      if (disposed || version !== selectionVersion || (reconnectBusy && error?.name === "AbortError")) return;
+      if (disposed || refreshPending || version !== selectionVersion || (reconnectBusy && error?.name === "AbortError")) return;
       handleRequestError(error);
       renderStatus();
     } finally {
@@ -923,12 +935,14 @@
     if (disposed || authenticationBlocked || reconnectBusy || activePoll) return;
     clearTimeout(pollTimer);
     const version = selectionVersion;
+    refreshPending = false;
     const task = performPoll();
     activePoll = task;
     const finish = () => {
       if (activePoll !== task) return;
       activePoll = null;
       if (disposed || version !== selectionVersion || authenticationBlocked || reconnectBusy) return;
+      if (refreshPending) return beginPoll();
       const normalDelay = (liveSnapshot?.interval || 2) * 1000;
       const retryDelay = failureCount ? Math.min(15000, normalDelay * Math.pow(2, Math.min(failureCount, 3))) : normalDelay;
       pollTimer = setTimeout(beginPoll, retryDelay);
@@ -970,6 +984,34 @@
         beginPoll();
       }
     }
+  }
+
+  function refreshPoll() {
+    if (reconnectBusy) return;
+    if (activePoll) {
+      refreshPending = true;
+      activeController?.abort();
+    } else {
+      beginPoll();
+    }
+  }
+
+  function selectWindow(minutes) {
+    if (windowMinutes === minutes) return;
+    windowMinutes = minutes;
+    clearHover();
+    renderData();
+    refreshPoll();
+  }
+
+  function togglePause() {
+    if (!viewedSnapshot?.latest) return;
+    paused = !paused;
+    if (!paused && liveSnapshot) viewedSnapshot = liveSnapshot;
+    clearHover();
+    renderData();
+    renderStatus();
+    refreshPoll();
   }
 
   $("language-toggle").addEventListener("click", () => {
@@ -1014,20 +1056,9 @@
     });
   }
   for (const button of timeButtons) {
-    button.addEventListener("click", () => {
-      windowMinutes = Number(button.dataset.minutes);
-      clearHover();
-      renderData();
-    });
+    button.addEventListener("click", () => selectWindow(Number(button.dataset.minutes)));
   }
-  $("pause-button").addEventListener("click", () => {
-    if (!viewedSnapshot?.latest) return;
-    paused = !paused;
-    if (!paused && liveSnapshot) viewedSnapshot = liveSnapshot;
-    clearHover();
-    renderData();
-    renderStatus();
-  });
+  $("pause-button").addEventListener("click", togglePause);
   $("reconnect-button").addEventListener("click", () => { void reconnect(); });
   $("plot-frame").addEventListener("pointermove", handlePointer);
   $("plot-frame").addEventListener("pointerdown", handlePointer);

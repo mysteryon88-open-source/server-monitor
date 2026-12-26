@@ -121,10 +121,11 @@ h2 { font-size: 14px; font-weight: 500; letter-spacing: -.2px; line-height: 1.4;
 .process-table-wrap { padding: 8px 16px 12px; }
 .process-table { width: 100%; border-collapse: collapse; font-size: 11px; table-layout: fixed; }
 .process-table th { color: #8591a0; font-size: 10px; font-weight: 400; text-align: right; padding-bottom: 5px; }
-.process-table th:first-child { text-align: left; width: 39%; }
+.process-table th:first-child { text-align: left; width: 35%; }
 .process-table th:nth-child(2) { width: 17%; }
 .process-table th:nth-child(3) { width: 18%; }
-.process-table th:last-child { width: 26%; }
+.process-table th:last-child { width: 30%; }
+.process-table td + td { padding-left: 6px; }
 .process-table th button { display: inline-flex; align-items: center; gap: 3px; padding: 3px 0 3px 5px; border: 0; background: transparent; color: inherit; font: inherit; }
 .process-table th button:hover, .process-table th[aria-sort="descending"] button { color: #b7d8ff; }
 .sort-arrow { visibility: hidden; }
@@ -250,7 +251,11 @@ th[aria-sort="descending"] .sort-arrow { visibility: visible; }
   .server-heading { width: 100%; }
   .toolbar { width: 100%; justify-content: flex-end; }
   h1 { max-width: 250px; font-size: 20px; }
-  .metric-card { height: 170px; }
+  .metric-card { height: 170px; padding-bottom: 42px; }
+  .metric-stats { margin-top: 4px; }
+  .metric-stats strong { display: block; margin-top: 2px; }
+  .metric-stats > span:last-child { text-align: right; }
+  .sparkline { height: 38px; }
   .history-heading { flex-wrap: wrap; }
   .history-summary { gap: 12px; }
   .notice-tail { display: none; }

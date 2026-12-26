@@ -74,8 +74,8 @@ class MonitorFleet:
             ],
         }
 
-    def snapshot(self, server_id: str) -> dict:
-        return {**self.states[server_id].snapshot(), 'server_id': server_id,
+    def snapshot(self, server_id: str, minutes: int = 60) -> dict:
+        return {**self.states[server_id].snapshot(minutes), 'server_id': server_id,
                 'name': self.names[server_id], **self.list_servers()}
 
     def reconnect(self, server_id: str):

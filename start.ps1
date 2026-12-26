@@ -117,6 +117,22 @@ function Get-CachedPython {
     return (Test-Python (Join-Path $Folder 'python.exe'))
 }
 
+function Move-VerifiedRuntime {
+    param([string] $Stage, [string] $Destination)
+    # A recently opened file can briefly block the directory rename on Windows.
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            [IO.Directory]::Move($Stage, $Destination)
+            return
+        }
+        catch {
+            if ($attempt -ge 5 -or $_.Exception.GetBaseException().HResult -ne 0x80070005 -or
+                (Test-Path -LiteralPath $Destination)) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
 function Install-LocalPython {
     $architecture = Get-WindowsArchitecture
     $expectedHash = $script:PythonHashes[$architecture]
@@ -193,7 +209,7 @@ function Install-LocalPython {
             throw 'The downloaded Python could not start. Check Windows updates and antivirus messages, or install a current stable Python from python.org.'
         }
         [IO.File]::WriteAllText((Join-Path $stage '.verified-sha256'), $expectedHash, [Text.Encoding]::ASCII)
-        [IO.Directory]::Move($stage, $runtimeFolder)
+        Move-VerifiedRuntime $stage $runtimeFolder
         $stage = $null
         return (Join-Path $runtimeFolder 'python.exe')
     }

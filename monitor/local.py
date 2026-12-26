@@ -167,8 +167,8 @@ class LocalMonitor:
 
     def reconnect(self):
         self.state.set_status("reconnecting", LOCAL_MESSAGES["reconnecting"])
+        # The session's finally block reaps its process before the next one starts.
         self._reconnect.set()
-        self._terminate()
 
     def request_stop(self):
         self._stop.set()

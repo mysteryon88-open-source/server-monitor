@@ -21,9 +21,12 @@ class WindowsSamplerTests(unittest.TestCase):
             with self.subTest(previous=previous, current=current):
                 self.assertIsNone(_cpu_percent(previous, current))
 
-    def test_pagefiles_distinguish_disabled_from_api_failure(self):
+    @unittest.skipUnless(os.name == "nt", "requires Windows DWORD layout")
+    def test_native_pagefile_layout(self):
         self.assertEqual(ctypes.sizeof(_ENUM_PAGE_FILE_INFORMATION),
                          8 + 3 * ctypes.sizeof(ctypes.c_size_t))
+
+    def test_pagefiles_distinguish_disabled_from_api_failure(self):
         sampler = object.__new__(WindowsSampler)
         sampler._pagefile_callback_type = lambda callback: callback
         sampler._page_size = 4096

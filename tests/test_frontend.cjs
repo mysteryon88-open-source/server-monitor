@@ -15,6 +15,9 @@ const isolated = source.slice(0, source.indexOf(marker)) + `
   globalThis.api = {normalizeSnapshot, normalizeServers, makeContext, chartSegments, metricValue,
     bytes, uptime, calendarDate, t, COPY, BACKEND_MESSAGES, renderData, renderStatus, renderTraffic, renderSidebar,
     performPoll, selectServer, reconnect, handleRequestError,
+    sortBy(key) { processSort = key; renderProcesses(); },
+    setWindow(value) { selectWindow(value); },
+    pause() { togglePause(); },
     setLanguage(value) { language = value; applyLanguage(); },
     configure(items, id, snapshot = null, freeze = false) {
       servers = normalizeServers(items); selectedServer = id;
@@ -158,14 +161,28 @@ async function main() {
   assert.equal(nodes.get('process-list').children[0].children[2].textContent,'125%');
   assert.equal(nodes.get('process-list').children[0].children[3].textContent,'—');
   assert.equal(nodes.get('traffic-panel').hidden,true);
+  const ranking = harness();
+  ranking.f.setLanguage('en');
+  ranking.f.configure(servers, '0', snapshot('0', 25, {processes:[
+    {pid:1, name:'cpu-only', cpu_percent:90, memory_bytes:null},
+    {pid:2, name:'zero', cpu_percent:null, memory_bytes:0},
+  ]}));
+  const names = () => ranking.nodes.get('process-list').children.map(row => row.children[0].textContent);
+  assert.deepEqual(names(), ['cpu-only']);
+  ranking.f.sortBy('memory_bytes');
+  assert.deepEqual(names(), ['zero']);
+  ranking.f.configure(servers, '0', snapshot('0', 25, {processes:[{pid:1, cpu_percent:90}]}));
+  assert.deepEqual(names(), []);
+  assert.equal(ranking.extras.get('.process-table').hidden, false, 'CPU sort remains reachable');
+
   const oldPoll = f.performPoll();
-  assert.equal(requests[0].url,'/api/snapshot?server=0');
+  assert.equal(requests[0].url,'/api/snapshot?server=0&minutes=60');
   f.selectServer('1');
   assert.equal(requests[0].options.signal.aborted,true);
   assert.equal(f.state().paused,false);
   assert.equal(f.state().viewedSnapshot,null);
   assert.equal(nodes.get('cpu-value').textContent,'—');
-  assert.equal(requests[1].url,'/api/snapshot?server=1');
+  assert.equal(requests[1].url,'/api/snapshot?server=1&minutes=5');
   assert.equal(requests[1].options.headers['X-Monitor-Token'],'test');
   requests[1].resolve(snapshot('1',66));
   await flush();
@@ -179,7 +196,7 @@ async function main() {
   assert.equal(requests[2].url,'/api/reconnect?server=1');
   assert.equal(requests[2].options.method,'POST');
   f.selectServer('0');
-  assert.equal(requests[3].url,'/api/snapshot?server=0');
+  assert.equal(requests[3].url,'/api/snapshot?server=0&minutes=5');
   requests[2].resolve({ok:true});
   await reconnecting;
   assert.equal(f.state().selectedServer,'0');
@@ -187,6 +204,53 @@ async function main() {
   requests[3].resolve(snapshot('0',33));
   await flush();
   assert.equal(f.state().liveSnapshot.latest.cpu.percent,33);
+  const chartUI = harness();
+  const api = chartUI.f, polls = chartUI.requests;
+  api.setLanguage('en');
+  api.configure(servers, '0', snapshot('0', 11));
+  api.setWindow(15);
+  assert.equal(polls[0].url, '/api/snapshot?server=0&minutes=15');
+  api.setWindow(5);
+  assert.equal(polls[0].options.signal.aborted, true);
+  polls[0].resolve(snapshot('0', 99));
+  await flush();
+  assert.equal(api.state().viewedSnapshot.latest.cpu.percent, 11);
+  assert.equal(polls[1].url, '/api/snapshot?server=0&minutes=5');
+  polls[1].resolve(snapshot('0', 12));
+  await flush();
+  api.pause();
+  assert.match(polls[2].url, /minutes=60$/);
+  polls[2].reject(new Error('offline'));
+  await flush();
+  api.setWindow(60);
+  assert.match(polls[3].url, /minutes=60$/);
+  const recent = {...snapshot('0', 36), server_time:now+2000, latest:sample(now+2000,36),
+    history:[sample(now-600000,7),sample(now,12),sample(now+2000,36)]};
+  polls[3].resolve(recent);
+  await flush();
+  const frozen = api.state().viewedSnapshot;
+  assert.equal(frozen.latest.cpu.percent, 12);
+  assert.equal(frozen.server_time, now);
+  assert.deepEqual(Array.from(api.makeContext(frozen).samples, point=>point.ts), [now-600000,now]);
+  api.pause();
+  assert.equal(api.state().viewedSnapshot.latest.cpu.percent, 36);
+
+  const delayed = harness();
+  delayed.f.setLanguage('en');
+  delayed.f.configure(servers, '0', snapshot('0', 12));
+  delayed.f.pause();
+  delayed.f.pause();
+  delayed.f.pause();
+  delayed.requests[0].resolve(recent);
+  await flush();
+  assert.equal(delayed.f.state().liveSnapshot.latest.cpu.percent, 12, 'Ignore the previous pause response');
+  assert.match(delayed.requests[1].url, /minutes=60$/);
+  delayed.requests[1].resolve(recent);
+  await flush();
+  delayed.f.setWindow(60);
+  assert.equal(delayed.f.makeContext(delayed.f.state().viewedSnapshot).samples.length, 2);
+  assert.equal(delayed.f.state().viewedSnapshot.latest.cpu.percent, 12);
+
   const traffic = {updated_at:now,default_interface:'eth1',interfaces:[
     {name:'eth0',rx:100,tx:0,days:[{date:'2026-10-06',rx:100,tx:0}]},
     {name:'eth1',rx:null,tx:50,days:[{date:'2026-10-06',rx:null,tx:null},{date:'2026-10-07',rx:null,tx:50}]}

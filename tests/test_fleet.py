@@ -1,5 +1,6 @@
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -24,8 +25,9 @@ class FleetTests(unittest.TestCase):
             fleet.start()
             for monitor in fleet.monitors.values():
                 monitor.start.assert_called_once()
-            fleet.states['0'].record({'ts': 1000, 'cpu': {'percent': 15}})
-            fleet.states['1'].record({'ts': 2000, 'cpu': {'percent': 80}})
+            now = round(time.time() * 1000)
+            fleet.states['0'].record({'ts': now, 'cpu': {'percent': 15}})
+            fleet.states['1'].record({'ts': now, 'cpu': {'percent': 80}})
             self.assertEqual(fleet.snapshot('0')['history'][0]['cpu']['percent'], 15)
             self.assertEqual(fleet.snapshot('1')['history'][0]['cpu']['percent'], 80)
             fleet.reconnect('1')
@@ -39,6 +41,17 @@ class FleetTests(unittest.TestCase):
             self.assertEqual(shutdown, [('cancel', '0'), ('cancel', '1'), ('join', '0'), ('join', '1')])
             for monitor in fleet.monitors.values():
                 monitor.stop.assert_called_once()
+
+    def test_reconnect_cannot_terminate_a_replacement_after_wakeup(self):
+        fleet = MonitorFleet(Config(Path('.'), 'host', servers={'Host': 'host'}, monitor_self=True), 'ssh')
+        for monitor in fleet.monitors.values():
+            with self.subTest(collector=type(monitor).__name__):
+                # Model a parked worker publishing its next process before set() returns.
+                replacement = Mock()
+                monitor._reconnect.set = Mock(side_effect=lambda: setattr(monitor, '_process', replacement))
+                monitor.reconnect()
+                monitor._reconnect.set.assert_called_once()
+                replacement.poll.assert_not_called()
 
     def test_authentication_is_serial_but_connected_sessions_overlap(self):
         gate = threading.Lock()

@@ -27,9 +27,11 @@ def create_http_server(port: int, fleet: MonitorFleet, static_dir: Path,
     }
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "ServerMonitor"
-        sys_version = ""
         protocol_version = "HTTP/1.0"
+
+        def send_header(self, keyword, value):
+            if keyword.lower() != "server":
+                super().send_header(keyword, value)
 
         def setup(self):
             super().setup()
@@ -110,6 +112,13 @@ def create_http_server(port: int, fleet: MonitorFleet, static_dir: Path,
                 except ValueError:
                     self._json(400, {"error": "Invalid server selection."})
                     return
+                minutes = 60
+                if path == "/api/snapshot" and "minutes" in query:
+                    values = query.pop("minutes")
+                    if len(values) != 1 or values[0] not in {"5", "15", "60"}:
+                        self._json(400, {"error": "Invalid history window."})
+                        return
+                    minutes = int(values[0])
                 ids = query.get("server", ["0"])
                 if set(query) - {"server"} or len(ids) != 1:
                     self._json(400, {"error": "Invalid server selection."})
@@ -122,7 +131,7 @@ def create_http_server(port: int, fleet: MonitorFleet, static_dir: Path,
                     if self.command not in {"GET", "HEAD"}:
                         self._json(405, {"error": "Use GET."})
                     else:
-                        self._json(200, fleet.snapshot(server_id))
+                        self._json(200, fleet.snapshot(server_id, minutes))
                 elif path == "/api/reconnect":
                     if self.command != "POST":
                         self._json(405, {"error": "Use POST."})

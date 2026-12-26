@@ -44,6 +44,21 @@ class ConfigTests(unittest.TestCase):
             c = load_config(Path(directory), environ={}, demo=True)
             self.assertTrue(c.demo)
 
+    def test_oversized_numbers_are_configuration_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for key in ('PORT', 'INTERVAL'):
+                with self.subTest(key=key), self.assertRaisesRegex(ConfigError, key):
+                    load_config(Path(directory), environ={key: '9' * 4301}, demo=True)
+
+    def test_demo_ignores_invalid_local_flags_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for key in ('MONITOR_SELF', 'WSL_AUTODETECT'):
+                with self.subTest(key=key):
+                    config = load_config(Path(directory), environ={key: 'invalid'}, demo=True)
+                    self.assertFalse(config.monitor_self or config.wsl_autodetect)
+                    with self.assertRaisesRegex(ConfigError, key):
+                        load_config(Path(directory), environ={key: 'invalid'})
+
     def test_explicit_missing_config_is_reported(self):
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / 'servers.json').write_text('{"Test":"test"}', encoding='utf-8')

@@ -107,7 +107,10 @@ def _integer(values: dict[str, str], key: str, default: int, low: int, high: int
     text = values.get(key, str(default))
     if not re.fullmatch(r"[0-9]+", text):
         raise ConfigError(f"{key} must be an integer between {low} and {high}.")
-    value = int(text)
+    try:
+        value = int(text)
+    except ValueError:
+        raise ConfigError(f"{key} must be between {low} and {high}.") from None
     if not low <= value <= high:
         raise ConfigError(f"{key} must be between {low} and {high}.")
     return value
@@ -136,8 +139,8 @@ def load_config(base_dir: Path, env_path: Path | None = None,
         raise ConfigError("Unknown .env option(s): " + ", ".join(sorted(unknown)))
     environment = os.environ if environ is None else environ
     values.update({key: environment[key] for key in KEYS if key in environment})
-    monitor_self = _boolean(values, 'MONITOR_SELF')
-    wsl_autodetect = _boolean(values, 'WSL_AUTODETECT')
+    monitor_self = not demo and _boolean(values, 'MONITOR_SELF')
+    wsl_autodetect = not demo and _boolean(values, 'WSL_AUTODETECT')
     if demo:
         servers = {"Demo NL": "demo-nl", "Demo RU": "demo-ru", "Demo backup": "demo-backup"}
     else:
@@ -171,5 +174,5 @@ def load_config(base_dir: Path, env_path: Path | None = None,
         ssh_config = ssh_config.resolve()
     return Config(base_dir, alias, port, interval, disk_path,
                   batch, ssh_config, demo, language, servers,
-                  monitor_self and not demo, wsl_autodetect and not demo,
+                  monitor_self, wsl_autodetect,
                   first.get('jump') if isinstance(first, dict) else None)

@@ -64,8 +64,8 @@ class WslDiscoveryTests(unittest.TestCase):
 
     def test_wsl_resolver_prefers_sysnative_before_system32(self):
         with patch("monitor.local._is_windows", return_value=True), \
-             patch("monitor.local.os.path.isfile", side_effect=lambda path: "Sysnative" in path):
-            self.assertTrue(_wsl_executable().endswith("Sysnative\\wsl.exe"))
+             patch("monitor.local.os.path.isfile", return_value=True):
+            self.assertTrue(_wsl_executable().endswith(os.path.join("Sysnative", "wsl.exe")))
 
     def test_windows_stop_wakes_a_long_sampling_wait(self):
         sample = {"ts": 1, "cpu": {"percent": None}, "processes": None, "traffic": None}

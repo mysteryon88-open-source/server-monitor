@@ -113,8 +113,8 @@ class SSHMonitor:
 
     def reconnect(self):
         self.state.set_status('reconnecting', 'Reconnecting. Check the launch window if a password is needed.')
+        # The session's finally block reaps its process before the next one starts.
         self._reconnect.set()
-        self._terminate()
 
     def request_stop(self):
         self._stop.set()

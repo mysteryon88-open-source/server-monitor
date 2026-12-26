@@ -7,6 +7,7 @@ from pathlib import Path
 
 from monitor.config import Config
 from monitor.fleet import MonitorFleet
+from monitor.state import MonitorState
 from monitor.web import create_http_server
 
 
@@ -41,6 +42,46 @@ class WebTests(unittest.TestCase):
         code, headers, body = response.status, dict(response.getheaders()), response.read()
         connection.close()
         return code, headers, body
+
+    def test_no_server_header_on_success_or_errors(self):
+        code, headers, _ = self.request('/api/snapshot')
+        self.assertEqual(code, 403)
+        self.assertNotIn('server', {key.lower() for key in headers})
+        for path, method, status in [('/', 'GET', 200), ('/app.js', 'HEAD', 200),
+                                     ('/api/servers', 'GET', 200), ('/missing', 'GET', 404),
+                                     ('/', 'PUT', 501)]:
+            with self.subTest(path=path, method=method):
+                code, headers, _ = self.request(path, method, {'X-Monitor-Token': 'test-token'})
+                self.assertEqual(code, status)
+                self.assertNotIn('server', {key.lower() for key in headers})
+                self.assertIn('Date', headers)
+
+    def test_history_windows_do_not_truncate_the_cache(self):
+        headers = {'X-Monitor-Token': 'test-token'}
+        original = self.fleet.states['1']
+        self.addCleanup(self.fleet.states.__setitem__, '1', original)
+        state = self.fleet.states['1'] = MonitorState('other', 1, clock=lambda: 3600)
+        for ts in (0, 2699999, 2700000, 3299999, 3300000, 3600000):
+            state.record({'ts': ts})
+        for suffix, count in [('&minutes=5', 2), ('&minutes=15', 4), ('&minutes=60', 6), ('', 6)]:
+            with self.subTest(suffix=suffix):
+                path = '/api/snapshot?server=1' + suffix
+                code, _, body = self.request(path, headers=headers)
+                self.assertEqual(code, 200)
+                data = json.loads(body)
+                self.assertEqual(data['latest']['ts'], 3600000)
+                self.assertEqual(len(data['history']), count)
+                self.assertEqual(self.request(path, 'HEAD', headers)[0], 200)
+
+    def test_minutes_is_strict_and_snapshot_only(self):
+        headers = {'X-Monitor-Token': 'test-token'}
+        before = len(self.reconnects)
+        for value in ('', '05', '0', '6', '61', '5&minutes=5', '5&extra=yes'):
+            for method in ('GET', 'HEAD'):
+                with self.subTest(value=value, method=method):
+                    self.assertEqual(self.request('/api/snapshot?minutes=' + value, method, headers)[0], 400)
+        self.assertEqual(self.request('/api/reconnect?minutes=5', 'POST', headers)[0], 400)
+        self.assertEqual(len(self.reconnects), before)
 
     def test_entry_injects_token_and_safety_headers(self):
         code, headers, body = self.request('/')

@@ -44,9 +44,7 @@ class MonitorState:
             self._connected_since = self._connected_since or sample["ts"]
             self._history.append({key: value for key, value in sample.items()
                                   if key not in {"processes", "traffic"}})
-            cutoff = sample["ts"] - 3_600_000
-            while self._history and self._history[0]["ts"] < cutoff:
-                self._history.popleft()
+            self._prune_history(sample["ts"])
             self._status = "connected"
             self._message = ("Demo data" if self.demo else
                              "Connected through SSH" if self.source == 'ssh' else
@@ -59,16 +57,26 @@ class MonitorState:
             return "reconnecting", "No fresh data is arriving. The last values are preserved."
         return self._status, self._message
 
-    def snapshot(self) -> dict:
+    def _prune_history(self, now: int) -> None:
+        cutoff = now - 3_600_000
+        while self._history and self._history[0]["ts"] < cutoff:
+            self._history.popleft()
+
+    def snapshot(self, minutes: int = 60) -> dict:
         with self._lock:
             status, message = self._status_info()
+            now = round(self._clock() * 1000)
+            self._prune_history(now)
+            cutoff = now - minutes * 60_000
+            # A wall-clock rollback can put an expired point after a newer one.
+            history = [sample for sample in self._history if sample["ts"] >= cutoff]
             return {
                 "status": status, "message": message, "alias": self.alias, "source": self.source,
                 "interval": self.interval, "demo": self.demo,
-                "server_time": round(self._clock() * 1000),
+                "server_time": now,
                 "last_update": self._latest["ts"] if self._latest else None,
                 "connected_since": self._connected_since,
-                "latest": self._latest, "history": list(self._history),
+                "latest": self._latest, "history": history,
             }
 
     def status(self) -> str:

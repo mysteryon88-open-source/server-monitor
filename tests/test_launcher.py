@@ -52,6 +52,54 @@ Test-Python 'unused.exe'
         return subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code],
                               capture_output=True, text=True, timeout=10)
 
+    def test_verified_runtime_move_retries_only_temporary_access_denial(self):
+        launcher = Path(__file__).resolve().parents[1] / "start.ps1"
+        script = r"""
+$ErrorActionPreference = 'Stop'
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(
+    $env:MONITOR_LAUNCHER_PATH, [ref]$null, [ref]$null)
+$function = $ast.Find({ param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Move-VerifiedRuntime'
+}, $true)
+Invoke-Expression $function.Extent.Text
+$stage = Join-Path $PWD 'stage'
+$target = Join-Path $PWD 'runtime'
+$script:waits = 0
+function Start-Sleep {
+    param([int] $Milliseconds)
+    $script:waits++
+    if ($script:waits -gt 5 -or $Milliseconds -ne 100) { throw 'Unexpected retry' }
+    if ($release) { $handle.Dispose() }
+}
+try { Move-VerifiedRuntime $stage $target; throw 'Missing source accepted' }
+catch { if ($_.Exception.GetBaseException() -isnot [IO.DirectoryNotFoundException]) { throw } }
+if ($waits) { throw 'Retried missing source' }
+[IO.Directory]::CreateDirectory($stage) | Out-Null
+$handle = [IO.File]::Open((Join-Path $stage 'held'), 'CreateNew', 'Write', 'None')
+try {
+    $release = $false
+    try { Move-VerifiedRuntime $stage $target; throw 'Persistent denial ignored' }
+    catch { if ($_.Exception.GetBaseException().HResult -ne 0x80070005) { throw } }
+    if ($waits -ne 5 -or (Test-Path $target)) { throw 'Invalid retry limit' }
+    $script:waits = 0
+    $release = $true
+    Move-VerifiedRuntime $stage $target
+    if ($waits -ne 1 -or (Test-Path $stage)) { throw 'Expected one retry' }
+} finally { $handle.Dispose() }
+[IO.Directory]::CreateDirectory($stage) | Out-Null
+$script:waits = 0
+try { Move-VerifiedRuntime $stage $target; throw 'Collision ignored' }
+catch { if ($_.Exception.GetBaseException() -isnot [IO.IOException]) { throw } }
+if ($waits -or !(Test-Path (Join-Path $target 'held'))) { throw 'Destination changed' }
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                env=dict(os.environ, MONITOR_LAUNCHER_PATH=str(launcher)), cwd=folder,
+                capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_security_release_boundaries(self):
         for minor, floor in ((11, 18), (12, 16), (13, 18), (14, 10), (15, 2)):
             for patch, accepted in ((floor - 1, False), (floor, True), (floor + 1, True)):
